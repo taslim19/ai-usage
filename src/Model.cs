@@ -190,12 +190,44 @@ namespace AIMeter
 
     internal sealed class ProviderState
     {
-        public string Id;         // "claude", "openai"
+        public string Id;         // "claude", "openai", "openai-work"
         public string Name;
+        /// <summary>
+        /// Which account of the service this card shows, when it has more than one ("work" in "openai-work").
+        /// Null for the first account, whose card carries the plain service id.
+        /// </summary>
+        public string Account;
         public string Plan;
         public bool Running;
         public List<Session> Sessions = new List<Session>();
         public Usage Usage;
+
+        /// <summary>The services implemented in code, whose cards may have more than one account.</summary>
+        private static readonly string[] Branded = { "claude", "openai", "copilot", "antigravity", "grok", "modal" };
+
+        /// <summary>Card id of one account of a service: "openai" for the first, "openai-work" for another.</summary>
+        public static string IdFor(string service, string account) { return string.IsNullOrEmpty(account) ? service : service + "-" + account; }
+
+        /// <summary>
+        /// The service behind a card id: "openai-work" is a card of "openai". Ids that are not an account of a
+        /// service implemented in code (a definition's "cloudflare-workers-ai") are their own service.
+        /// </summary>
+        public static string ServiceOf(string id)
+        {
+            if (id == null) return null;
+            int dash = id.IndexOf('-');
+            if (dash <= 0) return id;
+            string head = id.Substring(0, dash);
+            return Branded.Contains(head) ? head : id;
+        }
+
+        /// <summary>The account suffix of a card id ("work" in "openai-work"), or null for a first account.</summary>
+        public static string AccountOf(string id)
+        {
+            string service = ServiceOf(id);
+            return service == id ? null : id.Substring(service.Length + 1);
+        }
+
         /// <summary>
         /// Free models the service offers. Read on its own, longer timer and kept apart from Usage, so a service
         /// without a readable usage endpoint can still list its free models. Null when it offers no list or none was read.

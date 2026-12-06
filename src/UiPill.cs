@@ -138,6 +138,14 @@ namespace AIMeter
                     logoHost.Children.Add(dot);
                 }
                 item.Children.Add(logoHost);
+                // Two cards of one service carry the same logo: the account name is what tells them apart here.
+                if (p.Account != null)
+                {
+                    var who = Text(p.Account, 10, "Text3");
+                    who.Margin = new Thickness(3, 0, 0, 0);
+                    who.VerticalAlignment = VerticalAlignment.Center;
+                    item.Children.Add(who);
+                }
 
                 bool any = false;
                 foreach (var w in Shown(p, metric))

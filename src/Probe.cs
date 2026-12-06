@@ -319,7 +319,13 @@ namespace AIMeter
         public Collector(Settings settings)
         {
             probe = new Probe(settings);
-            providers = new List<Provider> { new ClaudeProvider(settings), new CodexProvider(settings), new CopilotProvider(settings), new AntigravityProvider(settings), new GrokProvider(), new ModalProvider() };
+            providers = new List<Provider> { new ClaudeProvider(settings) };
+            // One card per Codex account: the default home, then each ~\.codex-<name> signed in beside it.
+            foreach (var account in CodexProvider.Accounts()) providers.Add(new CodexProvider(settings, account));
+            providers.Add(new CopilotProvider(settings));
+            providers.Add(new AntigravityProvider(settings));
+            providers.Add(new GrokProvider());
+            providers.Add(new ModalProvider());
             foreach (var d in Definitions.All) providers.Add(new DefinedProvider(d));
             providers.Add(new LocalProvider(settings));
         }

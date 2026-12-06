@@ -313,12 +313,15 @@ namespace AIMeter
 
         public bool IsExpanded(string id)
         {
-            bool v;
             if (id == "claude") return Settings.ExpandedClaude;
             if (id == "copilot") return Settings.ExpandedCopilot;
             if (id == "openai") return Settings.ExpandedOpenAI;
             if (id == "local") return Settings.ExpandedLocal;
-            return Settings.ExpandedServices.TryGetValue(id, out v) && v;
+            bool known;
+            if (Settings.ExpandedServices.TryGetValue(id, out known)) return known;
+            // An account card ("openai-work") opens the way its service does until it is toggled on its own.
+            string service = ProviderState.ServiceOf(id);
+            return service != id && IsExpanded(service);
         }
 
         public void ToggleExpanded(string id)

@@ -10,6 +10,19 @@ using System.Threading.Tasks;
 namespace AIMeter
 {
     /// <summary>
+    /// One Codex account on this PC: the home folder holding its auth.json, logs and settings. Codex itself keeps
+    /// one account per home (CODEX_HOME), so a second ChatGPT account is a second folder beside the default one.
+    /// </summary>
+    internal sealed class CodexAccount
+    {
+        public string Id;        // "openai" for the default home, "openai-work" for ~\.codex-work
+        public string Name;      // "ChatGPT", "ChatGPT · work"
+        public string Account;   // "work"; null for the first account
+        public string Home;      // %USERPROFILE%\.codex, %USERPROFILE%\.codex-work…
+        public bool Primary;     // The default home: ChatGPT app sessions and WSL logs belong to it.
+    }
+
+    /// <summary>
     /// ChatGPT / Codex: active threads from local logs, ChatGPT app presence and live limits obtained
     /// through the installed codex app-server. Codex handles its own authentication;
     /// this provider never reads or renews tokens. Fall back to the latest logged limits when unavailable.
@@ -17,19 +30,60 @@ namespace AIMeter
     internal sealed class CodexProvider : Provider
     {
         private readonly Settings S;
+        private readonly CodexAccount account;
         private Usage live;
         private string livePlan;
         private DateTime fetchedAt = DateTime.MinValue;
         private bool programFound = true;   // False once a live read found no codex program; the card says so.
 
-        public CodexProvider(Settings s) { S = s; }
+        public CodexProvider(Settings s) : this(s, new CodexAccount
+        {
+            Id = "openai", Name = "ChatGPT", Home = Path.Combine(Probe.Home, ".codex"), Primary = true,
+        }) { }
 
-        public override string Id { get { return "openai"; } }
+        public CodexProvider(Settings s, CodexAccount a) { S = s; account = a; }
+
+        public override string Id { get { return account.Id; } }
+
+        /// <summary>
+        /// The Codex accounts on this PC, in card order: the default home, then every ~\.codex-<name> holding an
+        /// auth.json, which is the folder name of an account created with CODEX_HOME (see the README).
+        /// </summary>
+        internal static List<CodexAccount> Accounts() { return Accounts(Probe.Home); }
+
+        /// <summary>The accounts found in a given profile folder, so the folder convention can be tested.</summary>
+        internal static List<CodexAccount> Accounts(string home)
+        {
+            var list = new List<CodexAccount>
+            {
+                new CodexAccount { Id = "openai", Name = "ChatGPT", Home = Path.Combine(home, ".codex"), Primary = true },
+            };
+            try
+            {
+                foreach (var dir in Directory.GetDirectories(home, ".codex-*").OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                {
+                    string suffix = Path.GetFileName(dir).Substring(".codex-".Length).ToLowerInvariant();
+                    // The suffix becomes a settings key and a card id, so keep it to characters both accept.
+                    if (suffix.Length == 0 || suffix.Any(c => !(char.IsLetterOrDigit(c) || c == '-' || c == '_'))) continue;
+                    // A folder Codex never signed in holds no account: its card would only show an empty notice.
+                    if (!File.Exists(Path.Combine(dir, "auth.json"))) continue;
+                    list.Add(new CodexAccount
+                    {
+                        Id = "openai-" + suffix, Name = "ChatGPT · " + suffix, Account = suffix, Home = dir,
+                    });
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return list;
+        }
 
         /// <summary>Whether Codex (app or CLI) is installed on this PC.</summary>
         public static bool Detected()
         {
-            return Directory.Exists(Path.Combine(Probe.Home, ".codex")) || CodexPath() != null;
+            if (CodexPath() != null) return true;
+            foreach (var a in Accounts()) if (Directory.Exists(a.Home)) return true;
+            return false;
         }
         public override bool Enabled(Settings s) { return s.OpenAIEnabled; }
         public override void InvalidateNetwork() { fetchedAt = DateTime.MinValue; }
@@ -41,8 +95,8 @@ namespace AIMeter
 
         public override ProviderState Collect(Probe p)
         {
-            var st = new ProviderState { Id = "openai", Name = "ChatGPT" };
-            bool app = p.IsRunning("chatgpt.exe");
+            var st = new ProviderState { Id = account.Id, Name = account.Name, Account = account.Account };
+            bool app = account.Primary && p.IsRunning("chatgpt.exe");
             if (app && S.OpenAIShowChat)
                 st.Sessions.Add(new Session { Kind = "Chat", Title = "ChatGPT app open", Status = "app" });
 
@@ -123,7 +177,7 @@ namespace AIMeter
         private Usage FetchLive(string exe, out string plan)
         {
             plan = null;
-            if (!File.Exists(Path.Combine(Probe.Home, @".codex\auth.json"))) return null;
+            if (!File.Exists(Path.Combine(account.Home, "auth.json"))) return null;
 
             Process proc = null;
             try
@@ -134,6 +188,9 @@ namespace AIMeter
                     RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
                     StandardOutputEncoding = Encoding.UTF8,
                 };
+                // Codex reads the account from this home and nothing else: the default one for the first card,
+                // ~\.codex-work or whichever folder the second account was signed into.
+                psi.EnvironmentVariables["CODEX_HOME"] = account.Home;
                 proc = Process.Start(psi);
                 proc.StandardError.ReadToEndAsync();
                 var input = new StreamWriter(proc.StandardInput.BaseStream, new UTF8Encoding(false)) { NewLine = "\n", AutoFlush = true };
@@ -143,15 +200,15 @@ namespace AIMeter
                 if (ReadResponse(proc, 1, 10000) == null) return null;
                 input.WriteLine("{\"method\":\"initialized\",\"params\":{}}");
                 input.WriteLine("{\"id\":3,\"method\":\"account/read\",\"params\":{\"refreshToken\":false}}");
-                var account = Json.Obj(Json.Obj(ReadResponse(proc, 3, 5000), "result"), "account");
+                var who = Json.Obj(Json.Obj(ReadResponse(proc, 3, 5000), "result"), "account");
                 input.WriteLine("{\"id\":2,\"method\":\"account/rateLimits/read\",\"params\":{}}");
                 var result = Json.Obj(ReadResponse(proc, 2, 10000), "result");
                 input.Close();
                 var usage = Parse(result, out plan);
-                string identity = Json.Str(account, "id") ?? Json.Str(account, "email");
+                string identity = Json.Str(who, "id") ?? Json.Str(who, "email");
                 if (usage != null && identity != null) usage.Identity = HistoryStore.Hash(identity);
                 // Only the sign-in method is kept: "chatgpt" for a plan, "apiKey" for billed API usage (plan delegation).
-                string signIn = Json.Str(account, "type");
+                string signIn = Json.Str(who, "type");
                 if (usage != null && signIn != null) usage.SignIn = signIn.ToLowerInvariant();
                 return usage;
             }
@@ -257,14 +314,18 @@ namespace AIMeter
         }
 
         // Local logs.
-        private static IEnumerable<string> Homes(Probe p)
+        /// <summary>
+        /// The log folders of this account: its own home and, for the first account, the same folder inside WSL,
+        /// where a Codex run there writes its threads. Another account never borrows the first one's WSL logs.
+        /// </summary>
+        private IEnumerable<string> Homes(Probe p)
         {
-            yield return Path.Combine(Probe.Home, ".codex");
-            if (p.WslUp && Directory.Exists(p.WslHome + @"\.codex")) yield return p.WslHome + @"\.codex";
+            yield return account.Home;
+            if (account.Primary && p.WslUp && Directory.Exists(p.WslHome + @"\.codex")) yield return p.WslHome + @"\.codex";
         }
 
         /// <summary>Enumerate recent log files, newest first, without reading their contents.</summary>
-        private static List<FileInfo> Rollouts(Probe p, int days)
+        private List<FileInfo> Rollouts(Probe p, int days)
         {
             var files = new List<FileInfo>();
             foreach (var home in Homes(p))
@@ -348,7 +409,7 @@ namespace AIMeter
             return u.Windows.Count > 0 ? Tuple.Create(u, Json.Str(rl, "plan_type")) : null;
         }
 
-        private static Dictionary<string, string> ThreadNames(Probe p)
+        private Dictionary<string, string> ThreadNames(Probe p)
         {
             var all = new Dictionary<string, string>();
             foreach (var home in Homes(p))

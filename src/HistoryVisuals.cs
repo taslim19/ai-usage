@@ -105,6 +105,9 @@ namespace AIMeter
 
         internal static string ProviderName(string id)
         {
+            // A second account of a service: "ChatGPT · work" rather than the raw id, which no translation covers.
+            string account = ProviderState.AccountOf(id);
+            if (account != null) return ProviderName(ProviderState.ServiceOf(id)) + " · " + account;
             if (id == "claude") return "Claude";
             if (id == "openai") return "ChatGPT";
             if (id == "copilot") return "GitHub Copilot";

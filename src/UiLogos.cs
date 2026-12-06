@@ -27,6 +27,8 @@ namespace AIMeter
 
         public static FrameworkElement Logo(string id, double size, bool dark)
         {
+            // An account card ("openai-work") shows its service's logo; only the pill label tells the accounts apart.
+            id = ProviderState.ServiceOf(id);
             string key = id + (dark ? ":dark" : ":light");
             BitmapSource bmp;
             if (!Logos.TryGetValue(key, out bmp))
@@ -144,6 +146,7 @@ namespace AIMeter
         /// <summary>Letters for a service without an image: the built-in services' initials, a definition's monogram, else the id's initial.</summary>
         internal static string MonogramText(string id)
         {
+            id = ProviderState.ServiceOf(id);
             switch (id)
             {
                 case "claude": return "C";
@@ -221,6 +224,10 @@ namespace AIMeter
             return null;
         }
 
-        public static string BrandBrush(string id) { return id == "openai" ? "OpenAI" : id == "copilot" ? "Copilot" : id == "claude" ? "Claude" : id == "antigravity" ? "Antigravity" : id == "grok" ? "Grok" : id == "modal" ? "Modal" : "Brand." + id; }
+        public static string BrandBrush(string id)
+        {
+            id = ProviderState.ServiceOf(id);
+            return id == "openai" ? "OpenAI" : id == "copilot" ? "Copilot" : id == "claude" ? "Claude" : id == "antigravity" ? "Antigravity" : id == "grok" ? "Grok" : id == "modal" ? "Modal" : "Brand." + id;
+        }
     }
 }
