@@ -20,6 +20,10 @@ namespace AIMeter
         public const string AdminKeyId = "claude.admin";
 
         private readonly Settings S;
+        /// <summary>The account suffix ("work" in "claude-work"), null on the first account, which uses ~\.claude.</summary>
+        private readonly string account;
+        /// <summary>The Claude Code config folder of this account (CLAUDE_CONFIG_DIR), null on the first account.</summary>
+        private readonly string dir;
         private Usage live;
         private DateTime fetchedAt = DateTime.MinValue;
         private bool needsLogin;
@@ -28,18 +32,51 @@ namespace AIMeter
         private UsageWindow apiCredits;
         private DateTime apiFetchedAt = DateTime.MinValue;
         private bool adminKeyRefused;
+        /// <summary>The address of this account, read from its profile file; names the card once known.</summary>
+        private string emailAddress;
 
-        private static string PlanFile { get { return Path.Combine(Settings.Folder, "claude-usage.json"); } }
-        private static string RawFile { get { return Path.Combine(Settings.Folder, "claude-usage-raw.json"); } }
+        private string PlanFile { get { return Path.Combine(Settings.Folder, Owned("claude-usage") + ".json"); } }
+        private string RawFile { get { return Path.Combine(Settings.Folder, Owned("claude-usage-raw") + ".json"); } }
+
+        /// <summary>A saved file name of this card: the first account keeps the names the app always used.</summary>
+        private string Owned(string baseName) { return account == null ? baseName : baseName + "-" + account; }
 
         public ClaudeProvider(Settings s) { S = s; LoadPersisted(); }
 
-        public override string Id { get { return "claude"; } }
+        /// <summary>A second Claude account: its own CLAUDE_CONFIG_DIR, so its own sign-in, sessions and card.</summary>
+        public ClaudeProvider(Settings s, string account, string dir)
+        {
+            S = s;
+            this.account = account;
+            this.dir = dir;
+            emailAddress = Address(dir);
+            LoadPersisted();
+        }
 
-        /// <summary>Whether Claude Code or the Claude app is installed on this PC.</summary>
+        /// <summary>The account's address, as its profile file in the config folder spells it.</summary>
+        private static string Address(string dir)
+        {
+            try { return Json.Str(Json.Obj(Json.ParseFile(Path.Combine(dir, ".claude.json")), "oauthAccount"), "emailAddress"); }
+            catch (IOException) { return null; }
+        }
+
+        public override string Id { get { return account == null ? "claude" : ProviderState.IdFor("claude", account); } }
+
+        /// <summary>The Claude Code config folder this account reads, and the CLI is given as CLAUDE_CONFIG_DIR.</summary>
+        internal string ConfigDir { get { return dir ?? Path.Combine(Probe.Home, ".claude"); } }
+
+        /// <summary>The accounts signed in beside ~\.claude: one folder each, holding the CLI's own credentials file.</summary>
+        internal static List<string> Accounts() { return Accounts(Probe.Home); }
+
+        internal static List<string> Accounts(string home)
+        {
+            return AIMeter.Accounts.Names(home, ".claude-", ".credentials.json");
+        }
+
+        /// <summary>Whether Claude Code or the Claude app is installed on this PC, or an account was added.</summary>
         public static bool Detected()
         {
-            return Directory.Exists(Path.Combine(Probe.Home, ".claude")) || AppFolders(Probe.AppData, Probe.LocalAppData).Any();
+            return Directory.Exists(Path.Combine(Probe.Home, ".claude")) || Accounts().Count > 0 || AppFolders(Probe.AppData, Probe.LocalAppData).Any();
         }
 
         /// <summary>
@@ -74,19 +111,23 @@ namespace AIMeter
 
         public override ProviderState Collect(Probe p)
         {
-            var st = new ProviderState { Id = "claude", Name = "Claude", CanSignIn = true };
+            var st = new ProviderState { Id = Id, Name = account == null ? "Claude" : "Claude · " + account, Account = account, CanSignIn = true };
+            bool first = account == null;
             bool app = false;
             foreach (var kv in p.Procs)
             {
                 if (kv.Value != "claude.exe") continue;
                 if (p.PathOf(kv.Key).IndexOf(@"\WindowsApps\Claude_", StringComparison.OrdinalIgnoreCase) >= 0) { app = true; break; }
             }
-            if (app && S.ClaudeShowChat)
+            // The app, its desktop chats and Cowork belong to the PC, not to one account: only the first card shows them.
+            if (app && S.ClaudeShowChat && first)
                 st.Sessions.Add(new Session { Kind = "Chat", Title = "Claude app open", Status = "app" });
             if (S.ClaudeShowCode) st.Sessions.AddRange(CodeSessions(p));
-            if (S.ClaudeShowCowork) st.Sessions.AddRange(CoworkSessions(p));
-            st.Running = app || st.Sessions.Count > 0;
+            if (S.ClaudeShowCowork && first) st.Sessions.AddRange(CoworkSessions(p));
+            st.Running = st.Sessions.Count > 0 || (app && first);
             Limits(p, st);
+            // The account's own address names the card once its sign-in has been read.
+            if (!first && emailAddress != null) st.Name = "Claude · " + emailAddress;
             return st;
         }
 
@@ -100,8 +141,8 @@ namespace AIMeter
         private IEnumerable<Session> CodeSessions(Probe p)
         {
             var meta = DesktopSessionMeta(p);
-            var folders = new List<KeyValuePair<string, bool>> { new KeyValuePair<string, bool>(Path.Combine(Probe.Home, @".claude\sessions"), false) };
-            if (p.WslUp) folders.Add(new KeyValuePair<string, bool>(p.WslHome + @"\.claude\sessions", true));
+            var folders = new List<KeyValuePair<string, bool>> { new KeyValuePair<string, bool>(Path.Combine(ConfigDir, "sessions"), false) };
+            if (p.WslUp && dir == null) folders.Add(new KeyValuePair<string, bool>(p.WslHome + @"\.claude\sessions", true));
 
             var list = new List<Session>();
             HashSet<uint> wslPids = null;
@@ -371,6 +412,12 @@ namespace AIMeter
 
         private string CredentialsPath(Probe p)
         {
+            // A second account keeps its sign-in inside its own config folder, which is what CLAUDE_CONFIG_DIR names.
+            if (dir != null)
+            {
+                string own = Path.Combine(dir, ".credentials.json");
+                return File.Exists(own) ? own : null;
+            }
             string win = Path.Combine(Probe.Home, @".claude\.credentials.json");
             if (File.Exists(win)) return win;
             if (p.WslUp)
@@ -414,9 +461,13 @@ namespace AIMeter
                     var usage = Parse(Json.Parse(body));
                     if (usage != null)
                     {
-                        string home = Path.GetDirectoryName(Path.GetDirectoryName(credsPath));
-                        var account = Json.Obj(Json.ParseFile(Path.Combine(home, ".claude.json")), "oauthAccount");
-                        string accountId = Json.Str(account, "accountUuid"), organisationId = Json.Str(account, "organizationUuid");
+                        // The profile file sits in the config folder when CLAUDE_CONFIG_DIR points at an account folder.
+                        string configFile = dir != null
+                            ? Path.Combine(dir, ".claude.json")
+                            : Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(credsPath)), ".claude.json");
+                        var who = Json.Obj(Json.ParseFile(configFile), "oauthAccount");
+                        emailAddress = Json.Str(who, "emailAddress") ?? emailAddress;
+                        string accountId = Json.Str(who, "accountUuid"), organisationId = Json.Str(who, "organizationUuid");
                         // Profile IDs survive token renewal. Without them, isolate this credential instead.
                         usage.Identity = HistoryStore.Hash(accountId != null ? accountId + "|" + organisationId : token);
                     }

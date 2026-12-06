@@ -14,6 +14,8 @@ namespace AIMeter
             test("A typed account name becomes its own Codex folder", NameToFolder);
             test("A name the folder scan would reject is refused first", NameValidation);
             test("The suggested name is the first one free", NameSuggestion);
+            test("Only a folder holding a Claude sign-in becomes a Claude card", ClaudeHome);
+            test("A Claude account card keeps the Claude logo and letter", ClaudeBranding);
         }
 
         /// <summary>The name typed in the sign-in window is the folder suffix of the card it creates.</summary>
@@ -79,6 +81,30 @@ namespace AIMeter
         {
             Assert(Ui.MonogramText("openai-work") == "G", "The second account's card fell back to its id's initial instead of ChatGPT's.");
             Assert(Ui.BrandBrush("openai-work") == "OpenAI", "The second account's card lost the OpenAI brand colour.");
+        }
+
+        private static void ClaudeHome()
+        {
+            string home = Path.Combine(Settings.TestFolder, "profile-claude");
+            Directory.CreateDirectory(Path.Combine(home, ".claude-work"));
+            File.WriteAllText(Path.Combine(home, ".claude-work", ".credentials.json"), "{}");
+            Directory.CreateDirectory(Path.Combine(home, ".claude-untouched"));
+            var names = ClaudeProvider.Accounts(home);
+            Assert(names.Count == 1 && names[0] == "work",
+                "A folder without a sign-in, or the wrong count, became a Claude account.");
+            Assert(ClaudeProvider.Accounts(Path.Combine(home, "missing")).Count == 0,
+                "A profile that does not exist reported a Claude account.");
+            Assert(AIMeter.Accounts.Suggest(home, ".claude-") != "work",
+                "The suggested folder was one that already exists.");
+        }
+
+        private static void ClaudeBranding()
+        {
+            string id = ProviderState.IdFor("claude", "work");
+            Assert(id == "claude-work" && ProviderState.ServiceOf(id) == "claude" && ProviderState.AccountOf(id) == "work",
+                "A Claude account id was not read back as an account of Claude.");
+            Assert(Ui.MonogramText(id) == "C" && Ui.BrandBrush(id) == "Claude",
+                "A second Claude card fell back to its id instead of Claude's logo and colour.");
         }
 
         private static void Assert(bool condition, string message)

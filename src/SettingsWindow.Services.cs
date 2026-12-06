@@ -192,6 +192,10 @@ namespace AIMeter
             switch (id)
             {
                 case "claude":
+                    int claudeAccounts = ClaudeProvider.Accounts().Count;
+                    rows.Add(Row(null, L.T("Claude accounts"),
+                        L.N(claudeAccounts, "{0} account signed in. Each account keeps its own limits, sessions and history.", "{0} accounts signed in. Each account keeps its own limits, sessions and history."),
+                        Button(L.T("Add account…"), () => C.LoginClaudeAccount(), true)));
                     rows.Add(Row(null, L.T("Real-time limits"),
                         L.T("Reads the account usage with the Claude Code sign-in, on Windows or in WSL"),
                         Pair(Button(L.T("Sign in…"), () => C.LoginClaude(), false), Toggle(S.ClaudeLiveUsage, v => { S.ClaudeLiveUsage = v; Changed(); C.RefreshNow(); }))));

@@ -326,6 +326,9 @@ namespace AIMeter
         private static List<Provider> Create(Settings settings)
         {
             var list = new List<Provider> { new ClaudeProvider(settings) };
+            // One card per Claude Code account signed in beside ~\.claude, each with its own CLAUDE_CONFIG_DIR.
+            foreach (string name in ClaudeProvider.Accounts())
+                list.Add(new ClaudeProvider(settings, name, AIMeter.Accounts.Folder(Probe.Home, ".claude-", name)));
             // One card per Codex account: the default home, then each ~\.codex-<name> signed in beside it.
             foreach (var account in CodexProvider.Accounts()) list.Add(new CodexProvider(settings, account));
             list.Add(new CopilotProvider(settings));

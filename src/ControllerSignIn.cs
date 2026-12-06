@@ -31,6 +31,8 @@ namespace AIMeter
             if (id == "copilot") LoginGitHub();
             else if (id == "antigravity") LoginAntigravity();
             else if (id == "claude") LoginClaude();
+            // A second Claude card: always another sign-in, in a config folder of its own.
+            else if (ProviderState.ServiceOf(id) == "claude") LoginClaudeAccount();
             // Any ChatGPT card, the first account or one added from Settings: always a sign-in to another account.
             else if (ProviderState.ServiceOf(id) == "openai") LoginCodex();
             else if (def != null && fix == "settings") OpenSettings("service:" + id);
@@ -117,6 +119,43 @@ namespace AIMeter
             }
             catch (System.ComponentModel.Win32Exception) { return; }
             RefreshNow();
+        }
+
+        private ClaudeLoginWindow claudeAccountLogin;
+
+        /// <summary>
+        /// Add a second Claude Code account beside ~\.claude. The sign-in window runs `claude auth login` with
+        /// CLAUDE_CONFIG_DIR pointed at a folder of its own, so the two sign-ins never overwrite each other.
+        /// </summary>
+        public void LoginClaudeAccount()
+        {
+            if (claudeAccountLogin != null) { claudeAccountLogin.Activate(); return; }
+            if (ClaudeProvider.CliPath() == null)
+            {
+                MessageBox.Show(L.T("Claude Code was not found on this PC"), "AI Meter");
+                return;
+            }
+            string name = AIMeter.Accounts.Suggest(Probe.Home, ".claude-");
+            string dir = AIMeter.Accounts.Folder(Probe.Home, ".claude-", name);
+            try { Directory.CreateDirectory(dir); }
+            catch (IOException) { MessageBox.Show(L.T("The account folder could not be created"), "AI Meter"); return; }
+            catch (UnauthorizedAccessException) { MessageBox.Show(L.T("The account folder could not be created"), "AI Meter"); return; }
+            var w = new ClaudeLoginWindow(() => ClaudeAccountCommand(dir));
+            w.SignedIn += () => { collector.Rebuild(); RefreshNow(); if (settingsWindow != null) settingsWindow.Build(); };
+            w.Closed += (o, e) => claudeAccountLogin = null;
+            claudeAccountLogin = w;
+            w.Show();
+            w.Activate();
+        }
+
+        /// <summary>The sign-in command of one account: Claude Code reads its home from CLAUDE_CONFIG_DIR.</summary>
+        private ProcessStartInfo ClaudeAccountCommand(string dir)
+        {
+            string cli = ClaudeProvider.CliPath();
+            if (cli == null) return null;
+            var psi = new ProcessStartInfo(cli, "auth login");
+            psi.EnvironmentVariables["CLAUDE_CONFIG_DIR"] = dir;
+            return psi;
         }
 
         private ClaudeLoginWindow claudeLogin;
