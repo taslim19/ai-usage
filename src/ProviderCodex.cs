@@ -78,6 +78,38 @@ namespace AIMeter
             return list;
         }
 
+        /// <summary>
+        /// The folder a second account of that name uses: %USERPROFILE%\.codex-&lt;name&gt;. The name is lowercased
+        /// because the scan reads the folder suffix as the card id.
+        /// </summary>
+        internal static string AccountHome(string home, string name)
+        {
+            return Path.Combine(home, ".codex-" + (name == null ? "" : name.Trim().ToLowerInvariant()));
+        }
+
+        /// <summary>
+        /// Whether a typed name can become an account: a folder suffix, a card id and a settings key all accept it.
+        /// </summary>
+        internal static bool ValidAccountName(string name)
+        {
+            string n = name == null ? "" : name.Trim();
+            if (n.Length == 0 || n.Length > 24) return false;
+            // A leading dash would make the folder ".codex--work", which reads back as an odd account name.
+            if (n[0] == '-') return false;
+            return n.All(c => char.IsLetterOrDigit(c) || c == '-' || c == '_');
+        }
+
+        /// <summary>The first free name, "work", "work2"…, so that adding an account needs no typing.</summary>
+        internal static string SuggestAccountName(string home)
+        {
+            for (int i = 1; i < 100; i++)
+            {
+                string name = i == 1 ? "work" : "work" + i.ToString(CultureInfo.InvariantCulture);
+                if (!Directory.Exists(AccountHome(home, name))) return name;
+            }
+            return "work" + DateTime.Now.Ticks.ToString(CultureInfo.InvariantCulture);
+        }
+
         /// <summary>Whether Codex (app or CLI) is installed on this PC.</summary>
         public static bool Detected()
         {

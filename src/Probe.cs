@@ -312,23 +312,36 @@ namespace AIMeter
     internal sealed class Collector
     {
         private readonly Probe probe;
-        private readonly List<Provider> providers;
+        private volatile List<Provider> providers;
         private readonly HashSet<string> failing = new HashSet<string>();   // Providers whose last read threw, already logged.
         private readonly Dictionary<string, string> names = new Dictionary<string, string>();   // Card names from the last good reads.
 
         public Collector(Settings settings)
         {
             probe = new Probe(settings);
-            providers = new List<Provider> { new ClaudeProvider(settings) };
-            // One card per Codex account: the default home, then each ~\.codex-<name> signed in beside it.
-            foreach (var account in CodexProvider.Accounts()) providers.Add(new CodexProvider(settings, account));
-            providers.Add(new CopilotProvider(settings));
-            providers.Add(new AntigravityProvider(settings));
-            providers.Add(new GrokProvider());
-            providers.Add(new ModalProvider());
-            foreach (var d in Definitions.All) providers.Add(new DefinedProvider(d));
-            providers.Add(new LocalProvider(settings));
+            providers = Create(settings);
         }
+
+        /// <summary>The providers of a full read: the services made in code, then each one of the definitions.</summary>
+        private static List<Provider> Create(Settings settings)
+        {
+            var list = new List<Provider> { new ClaudeProvider(settings) };
+            // One card per Codex account: the default home, then each ~\.codex-<name> signed in beside it.
+            foreach (var account in CodexProvider.Accounts()) list.Add(new CodexProvider(settings, account));
+            list.Add(new CopilotProvider(settings));
+            list.Add(new AntigravityProvider(settings));
+            list.Add(new GrokProvider());
+            list.Add(new ModalProvider());
+            foreach (var d in Definitions.All) list.Add(new DefinedProvider(d));
+            list.Add(new LocalProvider(settings));
+            return list;
+        }
+
+        /// <summary>
+        /// Re-read the list of providers, so an account signed in while the app was running gets its card without a
+        /// restart. A whole new list is swapped in: a collection that is already running keeps the old one.
+        /// </summary>
+        public void Rebuild() { providers = Create(probe.S); }
 
         /// <summary>A collector of the given providers only, for tests.</summary>
         internal Collector(Settings settings, List<Provider> providers)

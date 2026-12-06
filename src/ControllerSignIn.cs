@@ -31,6 +31,8 @@ namespace AIMeter
             if (id == "copilot") LoginGitHub();
             else if (id == "antigravity") LoginAntigravity();
             else if (id == "claude") LoginClaude();
+            // Any ChatGPT card, the first account or one added from Settings: always a sign-in to another account.
+            else if (ProviderState.ServiceOf(id) == "openai") LoginCodex();
             else if (def != null && fix == "settings") OpenSettings("service:" + id);
             else if (def != null && fix != null && fix.StartsWith("slot:")) EnterApiKey(def, fix.Substring(5));
             else if (def != null && def.UsesKey) EnterApiKey(def);
@@ -128,6 +130,22 @@ namespace AIMeter
             claudeLogin.Closed += (o, e) => claudeLogin = null;
             claudeLogin.Show();
             claudeLogin.Activate();
+        }
+
+        private CodexLoginWindow codexLogin;
+
+        /// <summary>
+        /// Sign a second ChatGPT account in, in AI Meter's own window. Codex saves it in a folder of its own, and the
+        /// provider list is re-read so that the new card appears without restarting the app.
+        /// </summary>
+        public void LoginCodex()
+        {
+            if (codexLogin != null) { codexLogin.Activate(); return; }
+            codexLogin = new CodexLoginWindow();
+            codexLogin.SignedIn += () => { collector.Rebuild(); RefreshNow(); if (settingsWindow != null) settingsWindow.Build(); };
+            codexLogin.Closed += (o, e) => codexLogin = null;
+            codexLogin.Show();
+            codexLogin.Activate();
         }
 
         /// <summary>The sign-in command where Claude Code is used, or null when it is found neither there nor on Windows.</summary>

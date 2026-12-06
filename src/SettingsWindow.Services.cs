@@ -207,6 +207,10 @@ namespace AIMeter
                     rows.Add(Row(null, L.T("Claude app open"), L.T("Shows only whether the app is open"), Toggle(S.ClaudeShowChat, v => { S.ClaudeShowChat = v; Changed(); })));
                     break;
                 case "openai":
+                    rows.Add(Row(null, L.T("ChatGPT accounts"),
+                        L.N(CodexProvider.Accounts().Count, "{0} account signed in. Each account keeps its own limits, threads and history.",
+                            "{0} accounts signed in. Each account keeps its own limits, threads and history."),
+                        Button(L.T("Add account…"), () => C.LoginCodex(), true)));
                     rows.Add(Row(null, L.T("ChatGPT app open"), L.T("ChatGPT does not expose chat limits: you only see whether the app is open"), Toggle(S.OpenAIShowChat, v => { S.OpenAIShowChat = v; Changed(); })));
                     break;
                 case "copilot":

@@ -11,6 +11,40 @@ namespace AIMeter
             test("Each signed-in Codex home becomes its own card", TwoHomes);
             test("An account id maps back to its service", ServiceOfAccount);
             test("An account card keeps its service's logo and letters", AccountBranding);
+            test("A typed account name becomes its own Codex folder", NameToFolder);
+            test("A name the folder scan would reject is refused first", NameValidation);
+            test("The suggested name is the first one free", NameSuggestion);
+        }
+
+        /// <summary>The name typed in the sign-in window is the folder suffix of the card it creates.</summary>
+        private static void NameToFolder()
+        {
+            string home = Path.Combine(Settings.TestFolder, "profile-typed");
+            Assert(CodexProvider.AccountHome(home, " Work ") == Path.Combine(home, ".codex-work"),
+                "A typed name did not map to its codex folder.");
+            Assert(CodexProvider.AccountHome(home, "WORK") == Path.Combine(home, ".codex-work"),
+                "The same name in other case mapped to a second folder where the scan would read one account.");
+        }
+
+        private static void NameValidation()
+        {
+            Assert(CodexProvider.ValidAccountName("work") && CodexProvider.ValidAccountName("work-2") && CodexProvider.ValidAccountName("a_b"),
+                "A usable account name was refused.");
+            Assert(!CodexProvider.ValidAccountName("") && !CodexProvider.ValidAccountName(null)
+                   && !CodexProvider.ValidAccountName("work two") && !CodexProvider.ValidAccountName("work/2")
+                   && !CodexProvider.ValidAccountName("-work"),
+                "An unusable account name was accepted.");
+            Assert(!CodexProvider.ValidAccountName(new string('a', 25)), "A name too long for a card was accepted.");
+        }
+
+        private static void NameSuggestion()
+        {
+            string home = Path.Combine(Settings.TestFolder, "profile-suggest");
+            Assert(CodexProvider.SuggestAccountName(home) == "work", "The first account was not offered the plain name.");
+            Directory.CreateDirectory(Path.Combine(home, ".codex-work"));
+            Assert(CodexProvider.SuggestAccountName(home) == "work2", "A taken name was offered again.");
+            Directory.CreateDirectory(Path.Combine(home, ".codex-work2"));
+            Assert(CodexProvider.SuggestAccountName(home) == "work3", "The third account was not offered the next free name.");
         }
 
         private static void TwoHomes()
